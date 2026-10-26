@@ -665,6 +665,48 @@ if EKEventStore.authorizationStatus(for: .event) != .fullAccess || server.tool("
         check(moved?.title == evTitle + " moved" && Calendar.current.component(.day, from: moved?.startDate ?? .distantPast) == 11, "move and rename event")
         check(moved.map { $0.endDate.timeIntervalSince($0.startDate) } == 5400, "…keeping its length")
         check(server.plan([["op": "delete_event", "id": evID]]).id == nil, "there is no way to delete an event")
+
+        // All-day, yearly (an anniversary): exactly one day, repeats every year, with an alarm the day before.
+        func occurrences(_ from: String, _ to: String) -> [EKEvent] {
+            fresh()
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+            return ek.events(matching: ek.predicateForEvents(withStart: f.date(from: from)!, end: f.date(from: to)!, calendars: [cal]))
+                .filter { $0.title == evTitle + " yearly" }
+        }
+        r = server.change([["op": "create_event", "title": evTitle + " yearly", "calendar": cal.calendarIdentifier, "start": "2030-10-15",
+                            "repeat": ["every": "year"], "alarms": ["-1d"]]])
+        let yID = (r.result?["created"] as? [JSON])?.first?["id"] as? String ?? ""
+        // Checked through a brand-new store, like another app on this Mac would see it (the long-lived test store
+        // keeps a stale copy of a new recurring event). Keep the store alive: an event loses its rules and alarms
+        // once its store is gone.
+        let yStore = EKEventStore()
+        let y = yStore.event(withIdentifier: yID)
+        check(y?.isAllDay == true, "all-day event", r.error ?? "")
+        check(occurrences("2030-10-15", "2030-10-16").count == 1 && occurrences("2030-10-16", "2030-10-17").isEmpty, "…covers just its one day (not the next)")
+        check(y?.recurrenceRules?.first?.frequency == .yearly, "…repeats every year")
+        check(occurrences("2031-10-15", "2031-10-16").count == 1 && occurrences("2032-10-15", "2032-10-16").count == 1, "…and shows up the next years")
+        check(y?.alarms?.count == 1 && y?.alarms?.first?.relativeOffset == -86_400, "…with its alarm a day before")
+        let yRow = ((server.tool("calendar_events", ["from": "2031-10-15", "to": "2031-10-16", "calendars": [cal.calendarIdentifier]]).value as? [JSON]) ?? []).first
+        check((yRow?["repeat"] as? String)?.contains("year") == true, "reading shows the repeat", "\(String(describing: yRow))")
+
+        // A multi-day all-day event ends on its last day, inclusive.
+        r = server.change([["op": "create_event", "title": evTitle + " trip", "calendar": cal.calendarIdentifier, "start": "2030-11-01", "end": "2030-11-03"]])
+        fresh()
+        let tripDays = (0..<4).map { d -> Bool in
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+            let day = Calendar.current.date(byAdding: .day, value: d, to: f.date(from: "2030-11-01")!)!
+            return ek.events(matching: ek.predicateForEvents(withStart: day, end: day.addingTimeInterval(86_400), calendars: [cal])).contains { $0.title == evTitle + " trip" }
+        }
+        check(tripDays == [true, true, true, false], "all-day 1–3 Nov covers exactly 1, 2, 3 Nov", "\(tripDays) \(r.error ?? "")")
+
+        // Repeat on an existing event; then stop it.
+        r = server.change([["op": "update_event", "id": evID, "repeat": ["every": "week", "interval": 2]]])
+        fresh()
+        let weekly = ek.event(withIdentifier: evID)?.recurrenceRules?.first
+        check(weekly?.frequency == .weekly && weekly?.interval == 2, "update_event sets a repeat", r.error ?? "")
+        r = server.change([["op": "update_event", "id": evID, "repeat": "none"]])
+        fresh()
+        check(ek.event(withIdentifier: evID)?.hasRecurrenceRules == false, "update_event stops a repeat", r.error ?? "")
     } catch {
         skip("calendar write", "couldn't create a test calendar: \(error.localizedDescription)")
     }

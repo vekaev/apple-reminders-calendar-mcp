@@ -14,8 +14,8 @@ Reminder ops:
 • alarms also take places: {when: "arrive"|"leave", place, latitude, longitude, radius? (m)}
 • {op:"create_list", name, group?} · {op:"rename_list", list, name} · {op:"create_group", name} · {op:"move_list", list, group (id, name or null)}
 Calendar ops:
-• {op:"create_event", title, start, end?, allDay?, calendar?, location?, notes?, url?}
-• {op:"update_event", id, newTitle?, start?, end?, location?, notes?, appendNotes?, url?} (recurring: this occurrence only)
+• {op:"create_event", title, start, end?, allDay?, calendar?, location?, notes?, url?, repeat?, alarms?} (all-day "end" is the last day, inclusive; omit it for one day)
+• {op:"update_event", id, newTitle?, start?, end?, location?, notes?, appendNotes?, url?, repeat?, alarms?} (recurring: this occurrence only; repeat changes the series from this one on)
 Lists and calendars by id or unique name. Dates "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (local time). Tags are Reminders' real tags (one word, no #). There is no delete.
 """
 

@@ -123,8 +123,8 @@ Operations for `plan_changes` (up to 100 per plan):
 | `create_list` / `rename_list` | `name`, `group?` / `list`, `name` |
 | `create_section` | `list`, `name` |
 | `create_group` / `move_list` | `name` / `list`, `group` (id, name, or `null` to take it out) |
-| `create_event` | `title`, `start`, `end?`, `allDay?`, `calendar?`, `location?`, `notes?`, `url?` |
-| `update_event` | `id`, `newTitle?`, `start?`, `end?`, `location?`, `notes?`, `appendNotes?`, `url?` |
+| `create_event` | `title`, `start`, `end?`, `allDay?`, `calendar?`, `location?`, `notes?`, `url?`, `repeat?`, `alarms?` — all-day: `start: "2026-10-15"` is one day; `end` is the last day, inclusive |
+| `update_event` | `id`, `newTitle?`, `start?`, `end?`, `location?`, `notes?`, `appendNotes?`, `url?`, `repeat?` (changes the series from this occurrence on), `alarms?` |
 
 Dates are `YYYY-MM-DD` (all day) or `YYYY-MM-DD HH:mm` (local time). Lists and calendars can be given by id or by name when the name is unique — duplicates are refused with the matching ids.
 

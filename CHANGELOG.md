@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 — 2026-10-26
+
+- Fix: an all-day event without an `end` lasted two days (it ended at midnight of the next day). It now covers its one day; an all-day `end` is the last day, inclusive.
+- Fix: `create_event` / `update_event` showed `repeat` and `alarms` in the preview but didn't save them. Events now repeat (e.g. `{"every": "year"}` for an anniversary) and get alarms; `update_event` with `repeat` changes the series from that occurrence on, `"none"` stops it.
+- `calendar_events` shows `repeat` and the alarm count.
+- e2e: 171 checks.
+
 ## 0.5.0 — 2026-10-21
 
 - **Images**: new `add_images` op attaches image files to a reminder (shown in Reminders.app like a dropped photo, synced through iCloud). JPEG/PNG/HEIC are kept; WebP and other formats are converted to JPEG; photos over 2048 px are scaled down. `reminders_get` shows `"images": count`. Uses ReminderKit's attachment context.

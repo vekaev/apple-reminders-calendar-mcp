@@ -71,6 +71,8 @@ final class Calendars {
                        "calendarId": e.calendar.calendarIdentifier, "start": Dates.string(e.startDate),
                        "end": Dates.string(e.endDate), "allDay": e.isAllDay]
         if let l = e.location, !l.isEmpty { o["location"] = l }
+        if let rule = e.recurrenceRules?.first { o["repeat"] = Schedule.describe(rule) }
+        if let a = e.alarms, !a.isEmpty { o["alarms"] = a.count }
         if let n = e.notes, !n.isEmpty { o["notes"] = n }
         if let u = e.url { o["url"] = u.absoluteString }
         if e.hasRecurrenceRules { o["recurring"] = true }

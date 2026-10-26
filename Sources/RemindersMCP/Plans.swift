@@ -326,14 +326,15 @@ final class Planner {
             e.title = op["title"] as? String
             e.calendar = try (op["calendar"] as? String).map(calendars.calendar) ?? ek.defaultCalendarForNewEvents
             try setTimes(op, on: e, creating: true)
-            applyEventFields(op, to: e)
+            try applyEventFields(op, to: e)
             try ek.save(e, span: .thisEvent, commit: true)
             return ["op": "create_event", "id": e.eventIdentifier ?? "", "title": e.title ?? ""]
         case "update_event":
             let e = try calendars.event(try id(op))
             try setTimes(op, on: e, creating: false)
-            applyEventFields(op, to: e)
-            try ek.save(e, span: .thisEvent, commit: true)
+            try applyEventFields(op, to: e)
+            // A repeat belongs to the whole series from here on, not just this one occurrence.
+            try ek.save(e, span: op.keys.contains("repeat") ? .futureEvents : .thisEvent, commit: true)
         default:
             throw ToolError("unknown op")
         }
@@ -420,14 +421,20 @@ final class Planner {
             let length = creating ? 3600 : e.endDate.timeIntervalSince(e.startDate)
             e.isAllDay = op["allDay"] as? Bool ?? (start.allDay && creating ? true : e.isAllDay)
             e.startDate = start.date
-            e.endDate = end?.date ?? start.date.addingTimeInterval(e.isAllDay ? 86_400 : length)
+            // All-day events end on their last day (inclusive): a one-day event ends the day it starts.
+            // (start + 24h would be midnight of the next day, which Calendar shows as a second day.)
+            let allDayLength = creating ? 0 : Calendar.current.dateComponents([.day], from: e.startDate, to: e.endDate).day ?? 0
+            e.endDate = end?.date ?? (e.isAllDay ? Calendar.current.date(byAdding: .day, value: max(0, allDayLength), to: start.date)!
+                                                 : start.date.addingTimeInterval(length))
         } else if let end {
             e.endDate = end.date
         }
-        guard e.endDate > e.startDate else { throw ToolError("the end is before the start") }
+        guard e.isAllDay ? e.endDate >= e.startDate : e.endDate > e.startDate else { throw ToolError("the end is before the start") }
     }
 
-    private func applyEventFields(_ op: JSON, to e: EKEvent) {
+    private func applyEventFields(_ op: JSON, to e: EKEvent) throws {
+        if op.keys.contains("repeat") { e.recurrenceRules = try Schedule.repeatRule(op["repeat"]).map { [$0] } }
+        if let alarms = try Schedule.alarms(op["alarms"]) { e.alarms = alarms }
         if let t = op["newTitle"] as? String, !t.isEmpty { e.title = t }
         if let l = op["location"] as? String { e.location = l.isEmpty ? nil : l }
         if let n = op["notes"] as? String { e.notes = n.isEmpty ? nil : n }
