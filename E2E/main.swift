@@ -269,7 +269,7 @@ let initResult = server.request("initialize", ["protocolVersion": "2025-06-18", 
 check((initResult["result"] as? JSON)?["serverInfo"] != nil, "initialize answers with serverInfo")
 server.notify("notifications/initialized")
 let toolNames = (((server.request("tools/list")["result"] as? JSON)?["tools"] as? [JSON]) ?? []).compactMap { $0["name"] as? String }
-for t in ["reminders_lists", "reminders_get", "reminders_tags", "calendar_calendars", "calendar_events", "plan_changes", "apply_changes"] {
+for t in ["reminders_lists", "reminders_get", "reminders_tags", "calendar_calendars", "calendar_events", "plan_changes", "apply_changes", "run_code"] {
     check(toolNames.contains(t), "tool \(t) is listed")
 }
 check(server.request("no/such/method")["error"] != nil, "unknown method returns an error")
@@ -628,6 +628,45 @@ check(!((groupNamed(groupName)?["lists"] as? [JSON]) ?? []).contains { $0["id"] 
 check(server.plan([["op": "create_list", "name": ""]]).id == nil, "a list needs a name")
 check(server.plan([["op": "move_list", "list": listB.calendarIdentifier, "group": "No such group \(stamp)"]]).id == nil, "unknown group refused")
 check(server.plan([["op": "delete_list", "list": listB.calendarIdentifier]]).id == nil, "lists can't be deleted")
+
+// MARK: - Code mode
+
+section("Code mode (run_code)")
+do {
+    func run(_ code: String) -> (text: String, isError: Bool) {
+        let r = server.request("tools/call", ["name": "run_code", "arguments": ["code": code]])
+        let result = r["result"] as? JSON ?? [:]
+        return ((result["content"] as? [JSON])?.first?["text"] as? String ?? "", result["isError"] as? Bool == true)
+    }
+    let a = listA.calendarIdentifier
+    let codeTitle = "\(prefix) code \(stamp)"
+    // Plan from code; nothing changes until the apply_changes tool.
+    let planned = run("""
+    const p = api.plan_changes({ operations: [1, 2, 3].map(i => ({ op: "create", list: "\(a)", title: "\(codeTitle) " + i, tags: ["e2ecode"] })) });
+    return p.planId;
+    """)
+    let planID = planned.text.components(separatedBy: "\n").first.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) } ?? ""
+    check(!planned.isError && planned.text.contains("call apply_changes only after they approve"), "run_code can plan and says to ask first", planned.text)
+    check(ekReminders(in: listA).filter { ($0.title ?? "").hasPrefix(codeTitle) }.isEmpty, "a plan made in code changes nothing")
+    check(run("return typeof api.apply_changes").text == "undefined", "apply_changes isn't reachable from code")
+    let applied = server.tool("apply_changes", ["planId": planID])
+    check(applied.error == nil, "the code's plan applies through the apply_changes tool", applied.error ?? planID)
+    check(ekReminders(in: listA).filter { ($0.title ?? "").hasPrefix(codeTitle) }.count == 3, "…and creates the 3 reminders")
+    // Reads, filters and joins in one call; only the printed result comes back.
+    let summary = run("""
+    const { reminders } = api.reminders_get({ list: "\(a)", tag: "e2ecode" });
+    const lists = api.reminders_lists();
+    const name = [...lists.groups.flatMap(g => g.lists), ...lists.ungrouped].find(l => l.id === "\(a)").name;
+    console.log("in", name);
+    return reminders.map(r => r.title.slice(-1)).sort().join(",");
+    """)
+    check(summary.text.hasSuffix("→ 1,2,3") && summary.text.contains(listA.title), "run_code reads, joins and returns only the result", summary.text)
+    let caught = run("try { api.reminders_get({ list: 'no such list \(stamp)' }) } catch (e) { return 'caught' }")
+    check(caught.text == "caught", "tool errors are catchable in code", caught.text)
+    let sandbox = run("return [typeof fetch, typeof XMLHttpRequest, typeof setTimeout, typeof require].join()")
+    check(sandbox.text == "undefined,undefined,undefined,undefined", "no network, timers or modules in the sandbox", sandbox.text)
+    check(run("return (").isError, "syntax errors come back as errors")
+}
 
 // MARK: - Calendar
 

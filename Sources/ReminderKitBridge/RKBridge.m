@@ -10,6 +10,8 @@
 - (NSArray *)fetchAccountsWithError:(NSError **)error;
 - (id)fetchListWithObjectID:(id)objectID error:(NSError **)error;
 - (id)fetchListIncludingSpecialContainerWithObjectID:(id)objectID error:(NSError **)error;
+- (NSArray *)fetchIncompleteRemindersForEventKitBridgingWithDueDateFrom:(id)from to:(id)to withListIDs:(NSArray *)listIDs error:(NSError **)error;
+- (NSArray *)fetchRemindersForEventKitBridgingWithListIDs:(NSArray *)listIDs error:(NSError **)error;
 @end
 
 @interface NSObject (RKAccountAndList)
@@ -183,11 +185,83 @@ static NSError *RKError(NSString *message) {
     }
 }
 
+/// One reminder as a dictionary (see the reminders_get tool for the fields), or nil without an id.
+static NSDictionary *ReminderRow(id r, NSString *listID) {
+    BOOL completed = [KV(r, @"completed") boolValue];
+    NSString *rid = UUIDOf(KV(r, @"objectID"));
+    if (!rid) return nil;
+    NSMutableDictionary *o = [NSMutableDictionary dictionary];
+    o[@"id"] = rid;
+    o[@"title"] = ([r respondsToSelector:@selector(titleAsString)] ? [r titleAsString] : [KV(r, @"title") description]) ?: @"";
+    NSString *notes = [r respondsToSelector:NSSelectorFromString(@"notesAsString")] ? KV(r, @"notesAsString") : nil;
+    if ([notes isKindOfClass:[NSString class]] && notes.length) o[@"notes"] = notes;
+    o[@"listId"] = listID;
+    o[@"completed"] = @(completed);
+    if (completed) { NSString *c = ISODate(KV(r, @"completionDate")); if (c) o[@"completedAt"] = c; }
+    o[@"priority"] = KV(r, @"priority") ?: @0;
+    BOOL hasTime = NO;
+    NSString *due = ComponentsString(KV(r, @"dueDateComponents"), &hasTime);
+    if (due) { o[@"due"] = due; }
+    NSString *start = ComponentsString(KV(r, @"startDateComponents"), NULL);
+    if (start) o[@"start"] = start;
+    o[@"flagged"] = @([KV(r, @"flagged") boolValue]);
+    if ([KV(r, @"isUrgentStateEnabledForCurrentUser") boolValue]) o[@"urgent"] = @YES;
+    id alarms = KV(r, @"alarms");
+    if ([alarms count]) o[@"alarms"] = @([alarms count]);
+    NSMutableArray *tags = [NSMutableArray array];
+    id hashtags = KV(r, @"hashtags");
+    for (id t in ([hashtags respondsToSelector:@selector(allObjects)] ? [hashtags allObjects] : hashtags)) {
+        NSString *name = [KV(t, @"name") description];
+        if (name.length && ![tags containsObject:name]) [tags addObject:name];
+    }
+    [tags sortUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+    o[@"tags"] = tags;
+    NSString *parent = UUIDOf(KV(r, @"parentReminderID"));
+    if (parent) o[@"parentId"] = parent;
+    NSMutableArray *urls = [NSMutableArray array];
+    for (id a in KV(r, @"attachments")) {
+        id u = KV(a, @"url");
+        if ([u isKindOfClass:[NSURL class]] && ![(NSURL *)u isFileURL]) [urls addObject:[(NSURL *)u absoluteString]];
+    }
+    if (urls.count) o[@"urls"] = urls;
+    NSUInteger images = 0;
+    Class imageClass = NSClassFromString(@"REMImageAttachment");
+    for (id a in KV(r, @"attachments")) if (imageClass && [a isKindOfClass:imageClass]) images++;
+    if (images) o[@"images"] = @(images);
+    NSString *created = ISODate(KV(r, @"creationDate")); if (created) o[@"created"] = created;
+    NSString *modified = ISODate(KV(r, @"lastModifiedDate")); if (modified) o[@"modified"] = modified;
+    if ([KV(r, @"recurrenceRules") count]) o[@"recurring"] = @YES;
+    return o;
+}
+
 + (nullable NSArray<NSDictionary *> *)remindersInLists:(NSArray<NSString *> *)listIDs includeCompleted:(BOOL)includeCompleted error:(NSError **)error {
     if (![self isAvailable]) { if (error) *error = RKError(@"ReminderKit isn't available on this macOS version"); return nil; }
     @try {
         id store = [NSClassFromString(@"REMStore") new];
         NSMutableArray *out = [NSMutableArray array];
+        // Fast path: one fetch for all lists (open only, or everything) instead of one fetch per list that also
+        // brings every completed reminder (5x faster on ~140 lists / 6,000 reminders).
+        SEL openSel = @selector(fetchIncompleteRemindersForEventKitBridgingWithDueDateFrom:to:withListIDs:error:);
+        SEL allSel = @selector(fetchRemindersForEventKitBridgingWithListIDs:error:);
+        if ([store respondsToSelector:includeCompleted ? allSel : openSel] && [store respondsToSelector:@selector(fetchListWithObjectID:error:)]) {
+            NSMutableArray *objectIDs = [NSMutableArray array];
+            for (NSString *listID in listIDs) { id oid = [self listObjectID:listID]; if (oid) [objectIDs addObject:oid]; }
+            NSError *e = nil;
+            NSArray *rs = objectIDs.count == 0 ? @[] : includeCompleted
+                ? [store fetchRemindersForEventKitBridgingWithListIDs:objectIDs error:&e]
+                : [store fetchIncompleteRemindersForEventKitBridgingWithDueDateFrom:nil to:nil withListIDs:objectIDs error:&e];
+            if (rs) {
+                NSSet *wanted = [NSSet setWithArray:listIDs];
+                for (id r in rs) {
+                    NSString *listID = UUIDOf(KV(r, @"listID"));
+                    if (!listID || ![wanted containsObject:listID]) continue;
+                    if (!includeCompleted && [KV(r, @"completed") boolValue]) continue;
+                    NSDictionary *o = ReminderRow(r, listID);
+                    if (o) [out addObject:o];
+                }
+                return out;
+            }
+        }
         for (NSString *listID in listIDs) {
             NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"x-apple-reminderkit://REMCDList/%@", listID]];
             id objectID = url ? [NSClassFromString(@"REMObjectID") objectIDWithURL:url] : nil;
@@ -196,52 +270,9 @@ static NSError *RKError(NSString *message) {
             NSArray *rs = [list respondsToSelector:@selector(fetchRemindersAndSubtasksWithError:)]
                 ? [list fetchRemindersAndSubtasksWithError:nil] : [list fetchRemindersWithError:nil];
             for (id r in rs) {
-                BOOL completed = [KV(r, @"completed") boolValue];
-                if (completed && !includeCompleted) continue;
-                NSString *rid = UUIDOf(KV(r, @"objectID"));
-                if (!rid) continue;
-                NSMutableDictionary *o = [NSMutableDictionary dictionary];
-                o[@"id"] = rid;
-                o[@"title"] = ([r respondsToSelector:@selector(titleAsString)] ? [r titleAsString] : [KV(r, @"title") description]) ?: @"";
-                NSString *notes = [r respondsToSelector:NSSelectorFromString(@"notesAsString")] ? KV(r, @"notesAsString") : nil;
-                if ([notes isKindOfClass:[NSString class]] && notes.length) o[@"notes"] = notes;
-                o[@"listId"] = listID;
-                o[@"completed"] = @(completed);
-                if (completed) { NSString *c = ISODate(KV(r, @"completionDate")); if (c) o[@"completedAt"] = c; }
-                o[@"priority"] = KV(r, @"priority") ?: @0;
-                BOOL hasTime = NO;
-                NSString *due = ComponentsString(KV(r, @"dueDateComponents"), &hasTime);
-                if (due) { o[@"due"] = due; }
-                NSString *start = ComponentsString(KV(r, @"startDateComponents"), NULL);
-                if (start) o[@"start"] = start;
-                o[@"flagged"] = @([KV(r, @"flagged") boolValue]);
-                if ([KV(r, @"isUrgentStateEnabledForCurrentUser") boolValue]) o[@"urgent"] = @YES;
-                id alarms = KV(r, @"alarms");
-                if ([alarms count]) o[@"alarms"] = @([alarms count]);
-                NSMutableArray *tags = [NSMutableArray array];
-                id hashtags = KV(r, @"hashtags");
-                for (id t in ([hashtags respondsToSelector:@selector(allObjects)] ? [hashtags allObjects] : hashtags)) {
-                    NSString *name = [KV(t, @"name") description];
-                    if (name.length && ![tags containsObject:name]) [tags addObject:name];
-                }
-                [tags sortUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
-                o[@"tags"] = tags;
-                NSString *parent = UUIDOf(KV(r, @"parentReminderID"));
-                if (parent) o[@"parentId"] = parent;
-                NSMutableArray *urls = [NSMutableArray array];
-                for (id a in KV(r, @"attachments")) {
-                    id u = KV(a, @"url");
-                    if ([u isKindOfClass:[NSURL class]] && ![(NSURL *)u isFileURL]) [urls addObject:[(NSURL *)u absoluteString]];
-                }
-                if (urls.count) o[@"urls"] = urls;
-                NSUInteger images = 0;
-                Class imageClass = NSClassFromString(@"REMImageAttachment");
-                for (id a in KV(r, @"attachments")) if (imageClass && [a isKindOfClass:imageClass]) images++;
-                if (images) o[@"images"] = @(images);
-                NSString *created = ISODate(KV(r, @"creationDate")); if (created) o[@"created"] = created;
-                NSString *modified = ISODate(KV(r, @"lastModifiedDate")); if (modified) o[@"modified"] = modified;
-                if ([KV(r, @"recurrenceRules") count]) o[@"recurring"] = @YES;
-                [out addObject:o];
+                if ([KV(r, @"completed") boolValue] && !includeCompleted) continue;
+                NSDictionary *o = ReminderRow(r, listID);
+                if (o) [out addObject:o];
             }
         }
         return out;

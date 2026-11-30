@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 — 2026-11-29
+
+- **Code mode**: new `run_code` tool runs JavaScript against a typed `api` (the read tools and `plan_changes`) in a JavaScriptCore sandbox with no network, files or timers, and returns only what it prints. It has a 30 s limit, 500 api calls and 100 KB of output. `apply_changes` isn't reachable from code. `--code-mode` / `REMINDERS_MCP_CODE_MODE=1` lists only `run_code` and `apply_changes`.
+- **Faster reads**: open reminders come from one ReminderKit fetch for all lists instead of one fetch per list that also loaded every completed reminder. Repeat and location alarms are looked up in one EventKit fetch when there are many. On 139 lists and 6,361 reminders, `reminders_get` went from 2.6 s to 0.7 s, with completed reminders from 6.5 s to 1.6 s, and `reminders_tags` from 2.3 s to 0.7 s. The output is identical.
+- e2e: 180 checks.
+
 ## 0.5.1 — 2026-10-26
 
 - Fix: an all-day event without an `end` lasted two days (it ended at midnight of the next day). It now covers its one day; an all-day `end` is the last day, inclusive.

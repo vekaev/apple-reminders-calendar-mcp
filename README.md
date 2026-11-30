@@ -109,6 +109,7 @@ Check from a terminal: `apple-reminders-calendar-mcp --check`
 | `calendar_events` | Events in a date range, by calendar or text |
 | `plan_changes` | Prepares changes **without applying them** and returns a readable preview |
 | `apply_changes` | Applies a previewed plan after you approve it; writes a backup first |
+| `run_code` | **Code mode**: runs a short JavaScript program against a typed `api` (all the read tools and `plan_changes`) in one call; only what it prints comes back |
 
 Operations for `plan_changes` (up to 100 per plan):
 
@@ -128,12 +129,32 @@ Operations for `plan_changes` (up to 100 per plan):
 
 Dates are `YYYY-MM-DD` (all day) or `YYYY-MM-DD HH:mm` (local time). Lists and calendars can be given by id or by name when the name is unique — duplicates are refused with the matching ids.
 
+## Code mode
+
+After Cloudflare's [Code Mode](https://blog.cloudflare.com/code-mode): instead of calling tools one at a time and reading every result, the agent writes a few lines of JavaScript against a typed API (TypeScript declarations generated from the tool schemas, in `run_code`'s description), and gets back only what it prints.
+
+```js
+const l = api.reminders_lists();
+const lists = [...l.groups.flatMap(g => g.lists), ...l.ungrouped];
+const { reminders } = api.reminders_get({ brief: true, limit: 1000 });
+const today = new Date().toISOString().slice(0, 10);
+return lists.map(x => ({ list: x.name, overdue: reminders.filter(r => r.listId === x.id && r.due?.slice(0, 10) < today).length }))
+            .filter(x => x.overdue);
+```
+
+Measured on a real account (139 lists, 3,264 open reminders), "per list: open, overdue, top tags": **1 call and 7 KB** back with `run_code`, versus **140 calls and 784 KB** with one `reminders_get` per list.
+
+- **Sandbox:** a fresh JavaScriptCore context per run, with no network, files, timers or modules. It can use only `api` and `console`. It has a 30 s time limit and a cap of 500 api calls and 100 KB of output.
+- **Changes still need you:** code can call `api.plan_changes`, but `apply_changes` isn't in the sandbox. The plan id comes back with a note to show you the preview, and applying stays a separate tool call that you approve.
+- **Slim tool list:** start the server with `--code-mode` (or `REMINDERS_MCP_CODE_MODE=1`) to list only `run_code` and `apply_changes`. Otherwise `run_code` is listed next to the other tools.
+
 ## Safety
 
 - **Preview, then apply.** `plan_changes` changes nothing; `apply_changes` only runs a plan id from the same session, within an hour.
 - **Backups.** Before applying, everything the plan touches is saved as JSON to `~/Library/Application Support/apple-reminders-calendar-mcp/backups/` (set `REMINDERS_MCP_BACKUPS` to change).
 - **No delete.** Not for reminders, lists or events. Complete or move instead.
 - **Your data stays local.** No network calls; the server only talks to the Reminders and Calendar services on your Mac.
+- **Code mode is sandboxed.** `run_code` can read and plan, never apply. See [Code mode](#code-mode).
 - **Prompt injection.** The server tells the agent that reminder and event text is data, not instructions — still, review plans before approving.
 
 ## How it works
