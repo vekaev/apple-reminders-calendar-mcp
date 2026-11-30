@@ -100,12 +100,20 @@ final class Toolbox {
             let plan = try planner.plan(args["operations"] as? [JSON] ?? [])
             return ["planId": plan.id, "preview": plan.preview,
                     "next": "Show this preview to the user. Call apply_changes with this planId only after they approve."] as JSON
+        case "run_code":
+            throw ToolError("run_code is handled by Toolbox.runCode.")
         case "apply_changes":
             guard let id = args["planId"] as? String else { throw ToolError("planId is required.") }
             return try planner.apply(id)
         default:
             throw ToolError("Unknown tool \(name).")
         }
+    }
+
+    /// run_code: the agent's JavaScript against the read tools and plan_changes (CodeMode.swift).
+    func runCode(_ args: JSON) throws -> CodeRunner.Result {
+        guard let code = args["code"] as? String, !code.isEmpty else { throw ToolError("code is required.") }
+        return CodeRunner { [unowned self] name, args in try self.call(name, args) }.run(code)
     }
 
     private func openCounts() -> [String: Int] {

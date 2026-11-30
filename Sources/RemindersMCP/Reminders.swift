@@ -91,11 +91,23 @@ final class Reminders {
         try ensureAccess()
         let names = Dictionary(ek.calendars(for: .reminder).map { ($0.calendarIdentifier, $0.title) }, uniquingKeysWith: { a, _ in a })
         if reminderKit, let rows = try? RKBridge.reminders(inLists: listIDs, includeCompleted: includeCompleted) {
+            // Repeat and location alarms come from EventKit. One lookup per reminder is a round trip to the
+            // Reminders service each; past ~100, a single fetch of those lists is much faster.
+            let needsEK = { (o: JSON) in o["recurring"] as? Bool == true || (o["alarms"] as? Int ?? 0) > 0 }
+            let wanted = rows.compactMap { $0 as? JSON }.filter(needsEK)
+            var batch: [String: EKReminder]?
+            if wanted.count > 100 {
+                let ids = Set(wanted.compactMap { $0["listId"] as? String })
+                let cals = ek.calendars(for: .reminder).filter { ids.contains($0.calendarIdentifier) }
+                let predicate = includeCompleted ? ek.predicateForReminders(in: cals)
+                    : ek.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: cals)
+                batch = Dictionary(fetch(predicate).map { ($0.calendarItemIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
+            }
             return rows.map { row in
                 var o = row as? JSON ?? [:]
                 o["list"] = names[o["listId"] as? String ?? ""] ?? ""
-                if o["recurring"] as? Bool == true || (o["alarms"] as? Int ?? 0) > 0, let id = o["id"] as? String,
-                   let ekr = ek.calendarItem(withIdentifier: id) as? EKReminder {
+                if needsEK(o), let id = o["id"] as? String,
+                   let ekr = batch?[id] ?? ek.calendarItem(withIdentifier: id) as? EKReminder {
                     if let rule = ekr.recurrenceRules?.first { o["repeat"] = Schedule.describe(rule) }
                     if let place = Schedule.locationDescription(ekr.alarms) { o["locationAlarm"] = place }
                 }
