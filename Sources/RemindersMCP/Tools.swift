@@ -7,6 +7,7 @@ Reminder ops:
 • {op:"move", id, list}
 • {op:"complete", id} / {op:"reopen", id}
 • {op:"update", id, newTitle?, due? ("" clears), start? ("" clears), priority? (0 none, 1 high, 5 medium, 9 low), notes? ("" clears), appendNotes?, url?, tags? (replace all), addTags?, removeTags?, flagged?, urgent?, alarms? (["2026-10-25 09:00", "-15m", "-2h", "-1d"]; [] clears), repeat? ({every: day|week|month|year, interval?, until?} or "none")}
+  A new due moves the reminder's time alarm to it (a day-only or cleared due removes that alarm), unless the same update gives alarms.
 • {op:"copy", id, list?, newTitle?} — duplicate with notes, dates, tags, flag, urgent, subtasks
 • {op:"add_subtasks", id, titles:[…]}
 • {op:"add_images", id, path | paths:[…]} — attach image files from this Mac (JPEG/PNG/HEIC kept; WebP etc. converted to JPEG); reminders_get shows "images": count

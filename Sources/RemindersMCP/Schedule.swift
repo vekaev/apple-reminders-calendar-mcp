@@ -22,6 +22,18 @@ enum Schedule {
         }
     }
 
+    /// A reminder's alarms after its due date changed, or nil when they can stay as they are.
+    /// Reminders.app lists a reminder under the day of its time alarm, so an alarm left at the old time keeps the
+    /// reminder overdue after its due date moved. A time alarm follows the new due time, and goes when the new due
+    /// date has no time or is cleared. "Before due" alarms need a due date to count from. Place alarms always stay.
+    static func alarms(_ existing: [EKAlarm], followingDue due: DateComponents?) -> [EKAlarm]? {
+        var kept = existing.filter { $0.structuredLocation != nil || ($0.absoluteDate == nil && due != nil) }
+        guard kept.count != existing.count else { return nil }
+        let hadTimeAlarm = existing.contains { $0.structuredLocation == nil && $0.absoluteDate != nil }
+        if hadTimeAlarm, let due, due.hour != nil, let date = Calendar.current.date(from: due) { kept.append(EKAlarm(absoluteDate: date)) }
+        return kept
+    }
+
     /// `{when: arrive|leave, place, latitude, longitude, radius?}` → a location alarm.
     static func locationAlarm(_ o: [String: Any]) throws -> EKAlarm {
         let when = (o["when"] as? String ?? "arrive").lowercased()

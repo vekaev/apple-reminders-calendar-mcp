@@ -545,6 +545,23 @@ check((ekReminder(urgentID)?.recurrenceRules ?? []).isEmpty, "stop repeating")
 check(server.plan([["op": "update", "id": emojiID, "repeat": ["every": "fortnight"]]]).id == nil, "unknown repeat refused")
 check(server.plan([["op": "update", "id": emojiID, "alarms": ["soon"]]]).id == nil, "unreadable alarm refused")
 
+section("A new due date takes the time alarm with it")
+r = server.change([["op": "create", "title": "\(prefix) due alarm \(stamp)", "list": listA.calendarIdentifier, "due": "2030-04-01 10:00", "alarms": ["2030-04-01 10:00"]]])
+let dueAlarmID = (r.result?["created"] as? [JSON])?.first?["id"] as? String ?? ""
+func alarmTimes(_ id: String) -> [String] { ekAlarms(id).compactMap(\.absoluteDate).map { let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: $0); return "\(dayString(c) ?? "") \(c.hour ?? 0):\(c.minute ?? 0)" } }
+check(alarmTimes(dueAlarmID) == ["2030-04-01 10:0"], "a reminder with an alarm at its due time", "\(alarmTimes(dueAlarmID))")
+check(server.plan([["op": "update", "id": dueAlarmID, "due": "2030-05-02 09:15"]]).preview.first?.contains("alarm") == true, "the preview says the alarm moves")
+r = server.change([["op": "update", "id": dueAlarmID, "due": "2030-05-02 09:15"]])
+check(alarmTimes(dueAlarmID) == ["2030-05-02 9:15"] && ekAlarms(dueAlarmID).count == 1, "a new due time moves the alarm to it", "\(alarmTimes(dueAlarmID))")
+r = server.change([["op": "update", "id": dueAlarmID, "due": "2030-06-03"]])
+check(ekAlarms(dueAlarmID).isEmpty && dayString(ekReminder(dueAlarmID)?.dueDateComponents) == "2030-06-03", "a day-only due date leaves no old alarm behind", "\(alarmTimes(dueAlarmID))")
+r = server.change([["op": "update", "id": dueAlarmID, "due": "2030-06-03 08:00", "alarms": ["2030-06-02 20:00"]]])
+check(alarmTimes(dueAlarmID) == ["2030-06-02 20:0"], "alarms given with the due date are kept as given", "\(alarmTimes(dueAlarmID))")
+r = server.change([["op": "update", "id": dueAlarmID, "alarms": ["2030-06-03 08:00", ["when": "arrive", "place": "Office", "latitude": 37.7749, "longitude": -122.4194]]]])
+r = server.change([["op": "update", "id": dueAlarmID, "due": ""]])
+check(ekReminder(dueAlarmID)?.dueDateComponents == nil && alarmTimes(dueAlarmID).isEmpty, "clearing the due date clears the time alarm", "\(alarmTimes(dueAlarmID))")
+check(ekAlarms(dueAlarmID).count == 1 && ekAlarms(dueAlarmID).first?.structuredLocation?.title == "Office", "…and keeps the place alarm")
+
 section("Subtasks")
 r = server.change([["op": "add_subtasks", "id": urgentID, "titles": ["Step one \(stamp)", "Step two \(stamp)"]]])
 check(r.error == nil, "add subtasks", r.error ?? "")

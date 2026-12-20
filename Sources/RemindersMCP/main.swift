@@ -3,7 +3,7 @@ import Foundation
 // apple-reminders-calendar-mcp — an MCP server (stdio, JSON-RPC 2.0) for Apple Reminders and Calendar.
 // `--version` prints the version; `--check` reports permissions and what's available, then exits.
 
-let version = "0.6.0"
+let version = "0.6.1"
 // --code-mode (or REMINDERS_MCP_CODE_MODE=1): list only run_code and apply_changes, so an agent's context
 // holds one typed API instead of seven tool schemas. Without it run_code is listed next to the other tools.
 let codeModeOnly = CommandLine.arguments.contains("--code-mode") || ProcessInfo.processInfo.environment["REMINDERS_MCP_CODE_MODE"] == "1"
