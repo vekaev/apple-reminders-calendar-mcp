@@ -1,4 +1,5 @@
 import Testing
+import EventKit
 import Foundation
 @testable import RemindersMCP
 
@@ -107,6 +108,33 @@ import Foundation
         #expect(d.contains("sort?: \"created\" | \"due\" | \"modified\""))
         #expect(d.contains("plan_changes(args: { operations: Op[]"))
         #expect(!d.contains("apply_changes"))
+    }
+}
+
+@Suite struct DueAlarmTests {
+    let office: EKAlarm = { let a = EKAlarm(); a.structuredLocation = EKStructuredLocation(title: "Office"); a.proximity = .enter; return a }()
+    func at(_ text: String) -> EKAlarm { EKAlarm(absoluteDate: Dates.parse(text)!.date) }
+
+    @Test func aTimeAlarmMovesToTheNewDueTime() throws {
+        let next = try #require(Schedule.alarms([at("2026-10-19 09:00")], followingDue: Dates.components("2026-12-21 14:30")))
+        #expect(next.count == 1)
+        #expect(next.first?.absoluteDate == Dates.parse("2026-12-21 14:30")?.date)
+    }
+
+    @Test func aDayOnlyOrClearedDueDropsTheTimeAlarm() throws {
+        #expect(try #require(Schedule.alarms([at("2026-10-19 09:00")], followingDue: Dates.components("2026-12-21"))).isEmpty)
+        #expect(try #require(Schedule.alarms([at("2026-10-19 09:00")], followingDue: nil)).isEmpty)
+    }
+
+    @Test func placeAndBeforeDueAlarmsStay() throws {
+        let before = EKAlarm(relativeOffset: -900)
+        let moved = try #require(Schedule.alarms([office, before, at("2026-10-19 09:00")], followingDue: Dates.components("2026-12-21")))
+        #expect(moved.count == 2 && moved.contains { $0.structuredLocation?.title == "Office" } && moved.contains { $0.absoluteDate == nil && $0.relativeOffset == -900 })
+        // Nothing to move: leave the reminder's alarms alone.
+        #expect(Schedule.alarms([office, before], followingDue: Dates.components("2026-12-21 10:00")) == nil)
+        // With no due date left there is nothing for "15 minutes before" to count from.
+        let cleared = try #require(Schedule.alarms([office, before], followingDue: nil))
+        #expect(cleared.count == 1 && cleared.first?.structuredLocation?.title == "Office")
     }
 }
 

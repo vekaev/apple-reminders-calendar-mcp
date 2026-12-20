@@ -76,8 +76,14 @@ final class Planner {
         case "update":
             if op.keys.contains("section") { _ = try sectionRef(op["section"], reminderID: try id(op)) }
             let label = try reminders.label(try id(op))
-            let d = details(op)
+            var d = details(op)
             guard !d.isEmpty else { throw ToolError("update has nothing to change") }
+            if let due = op["due"] as? String, op["alarms"] == nil {
+                let now = try reminders.reminder(try id(op)).alarms ?? []
+                if let next = Schedule.alarms(now, followingDue: due.isEmpty ? nil : Dates.components(due)) {
+                    d += next.count < now.count ? ", its time alarm removed" : ", its time alarm moved to the new time"
+                }
+            }
             return "update \(label)" + d
         case "copy":
             let source = try reminders.reminder(try id(op))
@@ -394,7 +400,14 @@ final class Planner {
             }
         }
         if let t = op["newTitle"] as? String, !t.isEmpty { r.title = t }
-        if let due = op["due"] as? String { r.dueDateComponents = due.isEmpty ? nil : Dates.components(due) }
+        if let due = op["due"] as? String {
+            r.dueDateComponents = due.isEmpty ? nil : Dates.components(due)
+            // Alarms named in the same change win; otherwise the time alarm goes with the due date.
+            if op["alarms"] == nil, let next = Schedule.alarms(r.alarms ?? [], followingDue: r.dueDateComponents) {
+                for a in r.alarms ?? [] { r.removeAlarm(a) }
+                for a in next { r.addAlarm(a) }
+            }
+        }
         if let p = op["priority"] as? Int { r.priority = max(0, min(9, p)) }
         if let notes = op["notes"] as? String { r.notes = notes.isEmpty ? nil : notes }
         if let add = op["appendNotes"] as? String, !add.isEmpty {

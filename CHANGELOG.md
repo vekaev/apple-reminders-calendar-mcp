@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1 — 2026-12-19
+
+- Fix: changing a reminder's due date left its time alarm at the old time, so Reminders.app kept showing the reminder as overdue under the old date. A new due time now moves the time alarm to it; a day-only or cleared due date removes it. "Before due" and place alarms stay (a cleared due date also drops "before due" alarms). Alarms given in the same update are kept as given. The preview says when an alarm moves or goes.
+- e2e: 173 checks here (calendar-write checks skip on an account that can't add calendars).
+
 ## 0.6.0 — 2026-11-29
 
 - **Code mode**: new `run_code` tool runs JavaScript against a typed `api` (the read tools and `plan_changes`) in a JavaScriptCore sandbox with no network, files or timers, and returns only what it prints. It has a 30 s limit, 500 api calls and 100 KB of output. `apply_changes` isn't reachable from code. `--code-mode` / `REMINDERS_MCP_CODE_MODE=1` lists only `run_code` and `apply_changes`.

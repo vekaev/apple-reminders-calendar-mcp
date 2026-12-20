@@ -14,6 +14,7 @@ Re-asked: add `re-asked <date>: <why it wasn't done>` to the same line.
 - [x] 2026-11-29 "Build code mode for the apple calendar reminders MCP" (Cloudflare Code Mode) → `run_code` tool, typed `api`, JavaScriptCore sandbox, no apply from code; unit + e2e checks (e199d37, PR #1)
 - [x] 2026-11-29 "Check also performance improvements" → measured code mode vs. classic calls; reads 3–4× faster with identical output (e199d37, PR #1)
 - [x] 2026-11-29 "Publish 0.6.0" → GitHub release v0.6.0 with the .mcpb, personal-data check, re-downloaded and compared (tag v0.6.0 at ba210df)
+- [x] 2026-12-19 "Fix the MCP" (a moved due date left the old time alarm, so the reminder stayed in Today) → the time alarm follows the due date; unit + e2e checks (0.6.1)
 
 ## Now
 
